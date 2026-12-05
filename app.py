@@ -1,1349 +1,966 @@
-# Coffee Identification System
-
-# Import libraries
 import streamlit as st
+from ultralytics import YOLO
+from PIL import Image
 import pandas as pd
 import numpy as np
-import cv2
-import json
-import time
 import io
-import hashlib
-
-from pathlib import Path
-from PIL import Image
-from collections import Counter
+import os
 from datetime import datetime
-from ultralytics import YOLO
 
+# 1. PAGE CONFIGURATION
 
-# Application configuration
 st.set_page_config(
-    page_title="PHOTO COFFEE",
+    page_title="PHOTO COFFEE | Coffee Identification System",
     page_icon="☕",
     layout="wide",
     initial_sidebar_state="expanded"
 )
+MODEL_PATH = "best.pt"
+# Confidence tetap, tanpa pengaturan manual pengguna.
+CONFIDENCE = 0.40
 
+# 2. CUSTOM CSS
 
-# Project and model paths
-PROJECT_DIR = Path(
-    r"D:\Isan-1\.Photo Coffee\Dataset\Photo Coffeeyolov8"
-)
-
-MODEL_PATH = (
-    PROJECT_DIR
-    / "runs"
-    / "PHOTO_COFFEE_YOLOv8_SEG"
-    / "weights"
-    / "best.pt"
-)
-
-
-# Detection history directory
-HISTORY_DIR = PROJECT_DIR / "history"
-HISTORY_DIR.mkdir(parents=True, exist_ok=True)
-
-
-# Coffee classification labels
-CLASS_NAMES = [
-    "Arabika",
-    "Ekselsa",
-    "Liberika",
-    "Robusta"
-]
-
-
-# Application color palette
-COLORS = {
-    "background": "#F5F1E8",
-    "primary": "#79513A",
-    "dark": "#34241B",
-    "secondary": "#897968",
-    "accent": "#C28A57",
-    "success": "#667D60",
-    "light": "#FFFCF6"
-}
-
-
-# Custom styling
 st.markdown("""
 <style>
-
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap');
+:root {
+    --bg: #F4F0E8;
+    --card: #FFFCF6;
+    --dark: #271B15;
+    --brown: #79513B;
+    --caramel: #C18A56;
+    --muted: #8B8177;
+    --line: #E5DCCF;
+    --green: #667D60;
+}
+html, body, [class*="css"] {
+    font-family: 'DM Sans', sans-serif;
+}
 .stApp {
-    background-color: #F5F1E8;
+    background: var(--bg);
+    color: var(--dark);
+}
+header[data-testid="stHeader"] {
+    background: transparent;
+}
+header[data-testid="stHeader"] {
+    background: transparent !important;
+    visibility: visible !important;
+    display: flex !important;
+    z-index: 999999 !important;
 }
 
-[data-testid="stSidebar"] {
-    background-color: #261A14;
+[data-testid="stSidebarCollapsedControl"] {
+    display: flex !important;
+    visibility: visible !important;
+    opacity: 1 !important;
+    position: fixed !important;
+    top: 0.5rem !important;
+    left: 0.5rem !important;
+    z-index: 999999 !important;
 }
-
-[data-testid="stSidebar"] * {
-    color: #F5F1E8;
+/* SIDEBAR */
+section[data-testid="stSidebar"] {
+    background: var(--dark);
 }
-
-[data-testid="stMetric"] {
-    background-color: #FFFCF6;
-    border: 1px solid #E5D9C9;
-    padding: 15px;
-    border-radius: 14px;
+section[data-testid="stSidebar"] * {
+    color: #F5EFE6;
 }
-
-h1, h2, h3 {
-    color: #34241B;
-}
-
-div.stButton > button {
+section[data-testid="stSidebar"] .stRadio label {
+    padding: 12px;
     border-radius: 10px;
 }
-
+section[data-testid="stSidebar"] .stRadio label:hover {
+    background: #3A2B22;
+}
+/* BRAND */
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    padding: 10px 5px 35px;
+}
+.brand-icon {
+    width: 45px;
+    height: 45px;
+    background: var(--caramel);
+    border-radius: 12px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-size: 25px;
+}
+.brand-name {
+    font-family: 'Playfair Display', serif;
+    font-size: 19px;
+    letter-spacing: 1px;
+    color: #FFF9F1;
+}
+.brand-sub {
+    font-size: 9px;
+    color: #B8A89A;
+    letter-spacing: 2px;
+    margin-top: 4px;
+}
+.nav-label {
+    color: #9E8C7D;
+    font-size: 10px;
+    letter-spacing: 2px;
+    padding: 10px 5px;
+}
+/* HEADING */
+h1, h2, h3 {
+    font-family: 'Playfair Display', serif !important;
+    color: var(--dark);
+}
+h1 {
+    font-size: 34px !important;
+}
+.subtitle {
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.7;
+    margin-bottom: 25px;
+}
+/* TOPBAR */
+.topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 28px;
+}
+.breadcrumb {
+    color: var(--muted);
+    font-size: 12px;
+}
+.top-tag {
+    background: #E8E0D4;
+    padding: 9px 15px;
+    border-radius: 20px;
+    font-size: 11px;
+    color: var(--brown);
+}
+/* HERO */
+.hero {
+    background: linear-gradient(125deg, #38271C, #6A4B34);
+    color: #FFF9F1;
+    padding: 38px;
+    border-radius: 20px;
+    margin-bottom: 25px;
+}
+.hero-tag {
+    color: #D5B28C;
+    font-size: 11px;
+    letter-spacing: 2px;
+    margin-bottom: 17px;
+}
+.hero h2 {
+    color: #FFF9F1 !important;
+    font-size: 34px;
+    margin-bottom: 12px;
+}
+.hero p {
+    color: #D6C7B8;
+    font-size: 13px;
+    line-height: 1.8;
+    max-width: 600px;
+}
+/* CARD */
+.custom-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 17px;
+    padding: 23px;
+    margin-bottom: 15px;
+}
+.metric-label {
+    color: var(--muted);
+    font-size: 12px;
+    margin-bottom: 12px;
+}
+.metric-value {
+    font-size: 27px;
+    font-weight: 700;
+    color: var(--dark);
+}
+.metric-foot {
+    color: var(--green);
+    font-size: 11px;
+    margin-top: 9px;
+}
+.section-title {
+    font-family: 'Playfair Display', serif;
+    font-size: 22px;
+    margin: 25px 0 18px;
+}
+/* CLASS CARD */
+.class-card {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 15px;
+    padding: 20px;
+    margin-bottom: 15px;
+}
+.coffee-icon {
+    width: 53px;
+    height: 53px;
+    background: #EFE5D7;
+    border-radius: 14px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-size: 27px;
+}
+/* BUTTON */
+.stButton > button {
+    background: var(--brown);
+    color: white;
+    border: none;
+    border-radius: 10px;
+    padding: 12px 18px;
+    font-family: 'DM Sans', sans-serif;
+    font-weight: 600;
+}
+.stButton > button:hover {
+    background: #5E3C28;
+    color: white;
+    border: none;
+}
+/* UPLOADER */
+[data-testid="stFileUploader"] {
+    background: #FAF7F1;
+    border: 2px dashed #D9CBBB;
+    border-radius: 15px;
+    padding: 20px;
+}
+/* RESULT */
+.result-box {
+    background: #F0E8DC;
+    border-radius: 14px;
+    padding: 22px;
+    margin-top: 15px;
+}
+/* IMAGE */
+[data-testid="stImage"] img {
+    border-radius: 12px;
+}
+/* TABLE */
+[data-testid="stDataFrame"] {
+    background: var(--card);
+    border-radius: 12px;
+}
+/* FOOTER */
+.footer {
+    border-top: 1px solid var(--line);
+    margin-top: 40px;
+    padding-top: 20px;
+    color: var(--muted);
+    font-size: 11px;
+}
+hr {
+    border-color: var(--line);
+}
+/* RESPONSIVE */
+@media(max-width: 700px) {
+    h1 {
+        font-size: 27px !important;
+    }
+    .hero {
+        padding: 25px;
+    }
+    .hero h2 {
+        font-size: 25px;
+    }
+    .top-tag {
+        display: none;
+    }
+}
 </style>
 """, unsafe_allow_html=True)
 
+# 3. LOAD YOLO MODEL
 
-# Initialize session state
-# Session state stores temporary application data
-if "analysis" not in st.session_state:
-    st.session_state.analysis = None
-
-if "analysis_image_id" not in st.session_state:
-    st.session_state.analysis_image_id = None
-
-if "history_saved_id" not in st.session_state:
-    st.session_state.history_saved_id = None
-
-
-# Load the YOLO model
-# Cache the model to prevent repeated loading
-@st.cache_resource(show_spinner="Loading PHOTO COFFEE AI Model...")
+@st.cache_resource
 def load_model():
-
-    if not MODEL_PATH.exists():
-        raise FileNotFoundError(
-            f"Model file not found:\n{MODEL_PATH}"
-        )
-
-    model = YOLO(str(MODEL_PATH))
-
-    return model
-
-
-# Check model availability
-def check_model_status():
-
-    return MODEL_PATH.exists()
-
-
-# Create a unique identifier for an image
-# Used to prevent showing results from a different image
-def get_image_identifier(image):
-
-    image_array = np.array(
-        image.convert("RGB")
+    return YOLO(MODEL_PATH)
+if not os.path.exists(MODEL_PATH):
+    st.error(
+        "File best.pt tidak ditemukan. "
+        "Pastikan best.pt berada dalam folder yang sama dengan app.py."
     )
+    st.stop()
+try:
+    model = load_model()
+except Exception as e:
+    st.error(f"Gagal memuat model: {e}")
+    st.stop()
+
+# 4. SESSION STATE
+
+if "history" not in st.session_state:
+    st.session_state.history = []
+if "current_result" not in st.session_state:
+    st.session_state.current_result = None
+if "last_upload_id" not in st.session_state:
+    st.session_state.last_upload_id = None
+
+# 5. SIDEBAR
 
-    image_bytes = image_array.tobytes()
-
-    return hashlib.md5(
-        image_bytes
-    ).hexdigest()
-
-
-# Convert PIL image into downloadable PNG bytes
-def convert_image_to_bytes(image):
-
-    buffer = io.BytesIO()
-
-    image.save(
-        buffer,
-        format="PNG"
-    )
-
-    return buffer.getvalue()
-
-
-# Extract detections from YOLO prediction results
-def extract_detections(result, model_names):
-
-    detections = []
-
-    if result.boxes is None:
-        return detections
-
-    for box in result.boxes:
-
-        class_id = int(box.cls.item())
-
-        confidence = float(box.conf.item())
-
-        # Retrieve the class name from the trained model
-        if isinstance(model_names, dict):
-
-            class_name = model_names.get(
-                class_id,
-                f"Class {class_id}"
-            )
-
-        else:
-
-            if class_id < len(model_names):
-                class_name = model_names[class_id]
-            else:
-                class_name = f"Class {class_id}"
-
-        detections.append({
-            "class_id": class_id,
-            "class_name": str(class_name),
-            "confidence": confidence
-        })
-
-    return detections
-
-
-# Calculate detection statistics
-def calculate_summary(detections):
-
-    class_counts = Counter()
-
-    confidence_values = []
-
-    for detection in detections:
-
-        class_counts[
-            detection["class_name"]
-        ] += 1
-
-        confidence_values.append(
-            detection["confidence"]
-        )
-
-    total_objects = len(detections)
-
-    detected_classes = len(class_counts)
-
-    average_confidence = (
-        float(np.mean(confidence_values) * 100)
-        if confidence_values
-        else 0.0
-    )
-
-    return {
-        "class_counts": class_counts,
-        "total_objects": total_objects,
-        "detected_classes": detected_classes,
-        "average_confidence": average_confidence
-    }
-
-
-# Save detection results into history
-def save_detection_history(
-    annotated_image,
-    detections,
-    summary,
-    inference_time,
-    confidence_threshold,
-    image_size
-):
-
-    current_time = datetime.now()
-
-    # Generate a unique timestamp for each detection
-    unique_id = current_time.strftime(
-        "%Y%m%d_%H%M%S_%f"
-    )
-
-    image_filename = (
-        f"PHOTO_COFFEE_{unique_id}.png"
-    )
-
-    json_filename = (
-        f"PHOTO_COFFEE_{unique_id}.json"
-    )
-
-    image_path = HISTORY_DIR / image_filename
-
-    json_path = HISTORY_DIR / json_filename
-
-    # Save the segmentation result
-    annotated_pil = Image.fromarray(
-        annotated_image
-    )
-
-    annotated_pil.save(
-        image_path,
-        format="PNG"
-    )
-
-    # Prepare detection metadata
-    history_record = {
-
-        "application": "PHOTO COFFEE",
-
-        "timestamp": current_time.strftime(
-            "%Y-%m-%d %H:%M:%S"
-        ),
-
-        "total_objects": summary["total_objects"],
-
-        "detected_classes": summary["detected_classes"],
-
-        "average_confidence": summary["average_confidence"],
-
-        "inference_time": inference_time,
-
-        "confidence_threshold": confidence_threshold,
-
-        "image_size": image_size,
-
-        "class_counts": {
-            name: summary["class_counts"].get(name, 0)
-            for name in CLASS_NAMES
-        },
-
-        "detections": detections,
-
-        "image_file": image_filename
-    }
-
-    # Save metadata as JSON
-    with open(
-        json_path,
-        "w",
-        encoding="utf-8"
-    ) as file:
-
-        json.dump(
-            history_record,
-            file,
-            indent=4,
-            ensure_ascii=False
-        )
-
-    return unique_id
-
-
-# Load detection history from JSON files
-def read_detection_history():
-
-    records = []
-
-    json_files = list(
-        HISTORY_DIR.glob("*.json")
-    )
-
-    # Sort history by newest modification time
-    json_files.sort(
-        key=lambda file: file.stat().st_mtime,
-        reverse=True
-    )
-
-    for file in json_files:
-
-        try:
-
-            with open(
-                file,
-                "r",
-                encoding="utf-8"
-            ) as json_file:
-
-                record = json.load(json_file)
-
-                records.append(record)
-
-        except Exception as error:
-
-            print(
-                f"Could not read history: {error}"
-            )
-
-    return records
-
-
-# Sidebar navigation
 with st.sidebar:
-
-    st.title("☕ PHOTO COFFEE")
-
-    st.caption(
-        "Coffee Identification System"
-    )
-
-    st.divider()
-
-    selected_page = st.radio(
-        "NAVIGATION",
+    st.markdown("""
+    <div class="brand">
+        <div class="brand-icon">☕</div>
+        <div>
+            <div class="brand-name">PHOTO COFFEE</div>
+            <div class="brand-sub">COFFEE IDENTIFICATION</div>
+        </div>
+    </div>
+    <div class="nav-label">MAIN MENU</div>
+    """, unsafe_allow_html=True)
+    page = st.radio(
+        "Navigation",
         [
             "Dashboard",
             "Coffee Scanner",
             "Analytics",
-            "Detection History",
+            "History",
             "About System"
-        ]
-    )
-
-    st.divider()
-
-    # Show model status
-    if check_model_status():
-
-        st.success("AI Model Online")
-
-    else:
-
-        st.error("AI Model Not Found")
-
-    st.caption(
-        "YOLOv8 Instance Segmentation"
-    )
-
-
-# ============================================================
-# DASHBOARD PAGE
-# ============================================================
-if selected_page == "Dashboard":
-
-    st.title("☕ PHOTO COFFEE")
-
-    st.subheader(
-        "Coffee Identification System"
-    )
-
-    st.info(
-        "An intelligent coffee bean identification "
-        "system powered by computer vision and deep learning."
-    )
-
-    # Read history data for dashboard metrics
-    records = read_detection_history()
-
-    total_sessions = len(records)
-
-    total_objects = sum(
-        record.get("total_objects", 0)
-        for record in records
-    )
-
-    # Dashboard metrics
-    st.markdown("### System Overview")
-
-    col1, col2, col3, col4 = st.columns(4)
-
-    col1.metric(
-        "Coffee Classes",
-        "4",
-        "Classification categories"
-    )
-
-    col2.metric(
-        "Detection Sessions",
-        total_sessions
-    )
-
-    col3.metric(
-        "Total Objects",
-        total_objects
-    )
-
-    col4.metric(
-        "Model Architecture",
-        "YOLOv8"
-    )
-
-    st.divider()
-
-    # Display supported coffee varieties
-    st.markdown("### Coffee Varieties")
-
-    coffee_details = {
-        "Arabika": "Arabica Coffee",
-        "Ekselsa": "Excelsa Coffee",
-        "Liberika": "Liberica Coffee",
-        "Robusta": "Robusta Coffee"
-    }
-
-    class_columns = st.columns(4)
-
-    for index, name in enumerate(CLASS_NAMES):
-
-        with class_columns[index]:
-
-            with st.container(border=True):
-
-                st.markdown("## ☕")
-
-                st.markdown(
-                    f"### {name}"
-                )
-
-                st.caption(
-                    coffee_details[name]
-                )
-
-    st.divider()
-
-    # Display system workflow
-    st.markdown("### System Workflow")
-
-    workflow = [
-        ("01", "Image Input", "Upload or capture an image"),
-        ("02", "Detection", "AI object detection"),
-        ("03", "Segmentation", "Object mask generation"),
-        ("04", "Classification", "Coffee variety prediction")
-    ]
-
-    workflow_columns = st.columns(4)
-
-    for index, item in enumerate(workflow):
-
-        with workflow_columns[index]:
-
-            with st.container(border=True):
-
-                st.caption(item[0])
-
-                st.markdown(
-                    f"### {item[1]}"
-                )
-
-                st.write(item[2])
-
-    st.divider()
-
-    st.markdown("### Getting Started")
-
-    st.write(
-        "Navigate to Coffee Scanner from the sidebar "
-        "to upload an image or capture a photo "
-        "of coffee beans."
-    )
-
-
-# ============================================================
-# COFFEE SCANNER PAGE
-# ============================================================
-elif selected_page == "Coffee Scanner":
-
-    st.title("Coffee Scanner")
-
-    st.caption(
-        "Detect, segment, and classify coffee beans."
-    )
-
-    # Select image input method
-    input_method = st.radio(
-        "Image Input",
-        [
-            "Upload Image",
-            "Camera"
         ],
-        horizontal=True
+        label_visibility="collapsed"
     )
+    st.markdown("""
+    <br><br>
+    <div style="
+        border-top:1px solid #49372D;
+        padding-top:18px;
+        color:#B7A99A;
+        font-size:12px;
+    ">
+        🟢 Web Interface Online
+    </div>
+    """, unsafe_allow_html=True)
 
-    selected_image = None
+# 6. TOPBAR
 
-    # Upload image
-    if input_method == "Upload Image":
+st.markdown(f"""
+<div class="topbar">
+    <div class="breadcrumb">
+        PHOTO COFFEE / {page.upper()}
+    </div>
+    <div class="top-tag">
+        COFFEE AI TECHNOLOGY
+    </div>
+</div>
+""", unsafe_allow_html=True)
 
-        uploaded_file = st.file_uploader(
-            "Upload coffee bean image",
-            type=[
-                "jpg",
-                "jpeg",
-                "png",
-                "webp"
-            ],
-            key="coffee_uploader"
+# 7. DASHBOARD
+
+if page == "Dashboard":
+    st.title("Dashboard Overview")
+    st.markdown("""
+    <p class="subtitle">
+        Coffee identification and visual analysis system.
+    </p>
+    <div class="hero">
+        <div class="hero-tag">
+            COFFEE IDENTIFICATION SYSTEM
+        </div>
+        <h2>
+            Discover the Identity<br>
+            of Your Coffee.
+        </h2>
+        <p>
+            An image-based coffee classification platform designed
+            to identify Arabika, Ekselsa, Liberika, and Robusta
+            coffee beans through digital image processing
+            and computer vision.
+        </p>
+    </div>
+    """, unsafe_allow_html=True)
+    col1, col2, col3, col4 = st.columns(4)
+    metrics = [
+        ("Coffee Varieties", "04", "Supported classes"),
+        ("Technology", "YOLOv8", "Deep learning model"),
+        ("System", "AI Vision", "Computer vision"),
+        ("Interface", "Web App", "Responsive interface")
+    ]
+    for col, item in zip(
+        [col1, col2, col3, col4],
+        metrics
+    ):
+        with col:
+            st.markdown(f"""
+            <div class="custom-card">
+                <div class="metric-label">
+                    {item[0]}
+                </div>
+                <div class="metric-value">
+                    {item[1]}
+                </div>
+                <div class="metric-foot">
+                    {item[2]}
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+    st.markdown(
+        '<div class="section-title">Coffee Varieties</div>',
+        unsafe_allow_html=True
+    )
+    coffee_classes = [
+        ("☕", "Arabika", "Coffea arabica"),
+        ("☕", "Ekselsa", "Coffea excelsa"),
+        ("☕", "Liberika", "Coffea liberica"),
+        ("☕", "Robusta", "Coffea canephora")
+    ]
+    col1, col2 = st.columns(2)
+    for i, item in enumerate(coffee_classes):
+        target_col = col1 if i % 2 == 0 else col2
+        with target_col:
+            st.markdown(f"""
+            <div class="class-card">
+                <div class="coffee-icon">
+                    {item[0]}
+                </div>
+                <div>
+                    <h3>{item[1]}</h3>
+                    <p style="color:#8B8177;font-size:11px">
+                        {item[2]}
+                    </p>
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+    st.markdown(
+        '<div class="section-title">System Workflow</div>',
+        unsafe_allow_html=True
+    )
+    workflow = [
+        ("STEP 01", "Image Input",
+         "Upload coffee bean imagery."),
+        ("STEP 02", "Image Processing",
+         "Image preparation and feature analysis."),
+        ("STEP 03", "Detection",
+         "Identification using trained YOLOv8."),
+        ("STEP 04", "Visualization",
+         "Display detection information.")
+    ]
+    cols = st.columns(4)
+    for col, item in zip(cols, workflow):
+        with col:
+            st.markdown(f"""
+            <div class="custom-card">
+                <div style="
+                    color:#C18A56;
+                    font-size:12px;
+                    font-weight:bold;
+                    margin-bottom:12px;
+                ">
+                    {item[0]}
+                </div>
+                <h4>{item[1]}</h4>
+                <p style="
+                    color:#8B8177;
+                    font-size:11px;
+                    line-height:1.7;
+                ">
+                    {item[2]}
+                </p>
+            </div>
+            """, unsafe_allow_html=True)
+
+# 8. COFFEE SCANNER
+
+elif page == "Coffee Scanner":
+    st.title("Coffee Scanner")
+    st.markdown("""
+    <p class="subtitle">
+        Upload a coffee bean image to identify its variety
+        using the trained YOLOv8 model.
+    </p>
+    """, unsafe_allow_html=True)
+    st.markdown(
+        '<div class="section-title">Upload Coffee Image</div>',
+        unsafe_allow_html=True
+    )
+    uploaded_file = st.file_uploader(
+        "Select coffee image",
+        type=["jpg", "jpeg", "png"],
+        key="coffee_upload"
+    )
+    if uploaded_file is not None:
+        upload_id = (
+            uploaded_file.name,
+            uploaded_file.size
         )
-
-        if uploaded_file is not None:
-
-            try:
-
-                selected_image = Image.open(
-                    uploaded_file
-                ).convert("RGB")
-
-            except Exception:
-
-                st.error(
-                    "The uploaded image could not be opened."
-                )
-
-    # Capture image using the camera
-    elif input_method == "Camera":
-
-        camera_file = st.camera_input(
-            "Take a picture of coffee beans",
-            key="coffee_camera"
-        )
-
-        if camera_file is not None:
-
-            try:
-
-                selected_image = Image.open(
-                    camera_file
-                ).convert("RGB")
-
-            except Exception:
-
-                st.error(
-                    "The captured image could not be opened."
-                )
-
-    # Detection configuration
-    st.markdown("### Detection Settings")
-
-    config_col1, config_col2 = st.columns(2)
-
-    with config_col1:
-
-        confidence_threshold = st.slider(
-            "Confidence Threshold",
-            min_value=0.10,
-            max_value=0.90,
-            value=0.25,
-            step=0.05,
-            help="Minimum confidence score required for a detection."
-        )
-
-    with config_col2:
-
-        image_size = st.selectbox(
-            "Image Size",
-            [320, 480, 640, 960],
-            index=2
-        )
-
-    # Preview the selected image
-    if selected_image is not None:
-
-        st.markdown("### Image Preview")
-
-        st.image(
-            selected_image,
-            caption="Input Image",
-            use_container_width=True
-        )
-
-        # Generate an ID to identify the current image
-        current_image_id = get_image_identifier(
-            selected_image
-        )
-
-        # Run YOLO detection
-        if st.button(
-            "🔍 RUN DETECTION",
-            type="primary",
-            use_container_width=True
-        ):
-
-            try:
-
-                with st.spinner(
-                    "PHOTO COFFEE is analyzing your image..."
-                ):
-
-                    # Load trained model
-                    model = load_model()
-
-                    image_array = np.array(
-                        selected_image.convert("RGB")
-                    )
-
-                    # Start inference timer
-                    start_time = time.perf_counter()
-
-                    # Run model prediction
-                    results = model.predict(
-                        source=image_array,
-                        imgsz=image_size,
-                        conf=confidence_threshold,
-                        verbose=False
-                    )
-
-                    # Calculate inference time
-                    inference_time = (
-                        time.perf_counter()
-                        - start_time
-                    )
-
-                    result = results[0]
-
-                    # Extract detection results
-                    detections = extract_detections(
-                        result,
-                        model.names
-                    )
-
-                    # Calculate statistics
-                    summary = calculate_summary(
-                        detections
-                    )
-
-                    # Generate segmentation visualization
-                    plotted_image = result.plot()
-
-                    # Convert BGR to RGB
-                    annotated_image = cv2.cvtColor(
-                        plotted_image,
-                        cv2.COLOR_BGR2RGB
-                    )
-
-                    # Store analysis in session state
-                    st.session_state.analysis = {
-                        "detections": detections,
-                        "summary": summary,
-                        "inference_time": inference_time,
-                        "confidence_threshold": confidence_threshold,
-                        "image_size": image_size,
-                        "annotated_image": annotated_image
-                    }
-
-                    st.session_state.analysis_image_id = (
-                        current_image_id
-                    )
-
-                    # Save detection into history
-                    history_id = save_detection_history(
-                        annotated_image=annotated_image,
-                        detections=detections,
-                        summary=summary,
-                        inference_time=inference_time,
-                        confidence_threshold=confidence_threshold,
-                        image_size=image_size
-                    )
-
-                    st.session_state.history_saved_id = (
-                        history_id
-                    )
-
-                st.success(
-                    "Detection completed successfully!"
-                )
-
-            except Exception as error:
-
-                st.error(
-                    f"Detection error: {error}"
-                )
-
-                st.exception(error)
-
-        # Display result only for the current image
-        if (
-            st.session_state.analysis is not None
-            and st.session_state.analysis_image_id
-            == current_image_id
-        ):
-
-            analysis = st.session_state.analysis
-
-            summary = analysis["summary"]
-
-            detections = analysis["detections"]
-
-            annotated_image = analysis["annotated_image"]
-
-            st.divider()
-
-            st.markdown("## Detection Results")
-
-            # Compare original image and segmentation output
-            original_col, segmentation_col = st.columns(2)
-
-            with original_col:
-
-                st.markdown("### Original Image")
-
-                st.image(
-                    selected_image,
-                    use_container_width=True
-                )
-
-            with segmentation_col:
-
-                st.markdown("### Segmentation Result")
-
-                st.image(
-                    annotated_image,
-                    use_container_width=True
-                )
-
-            st.divider()
-
-            # Detection summary metrics
-            st.markdown("### Detection Summary")
-
-            metric1, metric2, metric3, metric4 = st.columns(4)
-
-            metric1.metric(
-                "Total Objects",
-                summary["total_objects"]
+        if upload_id != st.session_state.last_upload_id:
+            st.session_state.current_result = None
+            st.session_state.last_upload_id = upload_id
+        image = Image.open(uploaded_file).convert("RGB")
+        col1, col2 = st.columns(2)
+        with col1:
+            st.markdown("### Original Image")
+            st.image(
+                image,
+                use_container_width=True
             )
-
-            metric2.metric(
-                "Classes Found",
-                summary["detected_classes"]
-            )
-
-            metric3.metric(
-                "Average Confidence",
-                f"{summary['average_confidence']:.2f}%"
-            )
-
-            metric4.metric(
-                "Inference Time",
-                f"{analysis['inference_time']:.3f} s"
-            )
-
-            st.divider()
-
-            # Display class distribution
-            st.markdown("### Coffee Variety Distribution")
-
-            distribution_data = pd.DataFrame({
-                "Coffee Variety": CLASS_NAMES,
-                "Detected Objects": [
-                    summary["class_counts"].get(
-                        name,
-                        0
-                    )
-                    for name in CLASS_NAMES
-                ]
-            })
-
-            st.bar_chart(
-                distribution_data.set_index(
-                    "Coffee Variety"
-                )
-            )
-
-            # Display object-level information
-            st.markdown("### Detection Details")
-
-            if detections:
-
-                detection_table = pd.DataFrame(
-                    [
-                        {
-                            "Object": f"Object {index + 1}",
-                            "Coffee Variety": item["class_name"],
-                            "Confidence": (
-                                f"{item['confidence'] * 100:.2f}%"
-                            )
-                        }
-                        for index, item in enumerate(
-                            detections
+        with col2:
+            st.markdown("### Detection Result")
+            if st.button(
+                "🔍 Analyze Image",
+                use_container_width=True
+            ):
+                try:
+                    with st.spinner(
+                        "YOLOv8 is analyzing the image..."
+                    ):
+                        results = model.predict(
+                            source=image,
+                            conf=CONFIDENCE,
+                            save=False,
+                            verbose=False
                         )
-                    ]
+                        result = results[0]
+                        annotated_image = result.plot()
+                        annotated_image = annotated_image[:, :, ::-1]
+                        boxes = result.boxes
+                        detection_data = []
+                        if boxes is not None and len(boxes) > 0:
+                            for box in boxes:
+                                class_id = int(box.cls.item())
+                                confidence = float(box.conf.item())
+                                class_name = model.names[class_id]
+                                coordinates = box.xyxy[0].tolist()
+                                detection_data.append({
+                                    "Nama Kelas": class_name,
+                                    "Confidence (%)": round(
+                                        confidence * 100, 2
+                                    ),
+                                    "X1": round(
+                                        coordinates[0], 2
+                                    ),
+                                    "Y1": round(
+                                        coordinates[1], 2
+                                    ),
+                                    "X2": round(
+                                        coordinates[2], 2
+                                    ),
+                                    "Y2": round(
+                                        coordinates[3], 2
+                                    )
+                                })
+                        result_info = {
+                            "name": uploaded_file.name,
+                            "image": image.copy(),
+                            "annotated": annotated_image.copy(),
+                            "detections": detection_data,
+                            "time": datetime.now().strftime(
+                                "%d-%m-%Y %H:%M:%S"
+                            ),
+                            "total": len(detection_data)
+                        }
+                        st.session_state.current_result = result_info
+                        st.session_state.history.insert(
+                            0,
+                            result_info
+                        )
+                        st.session_state.history = (
+                            st.session_state.history[:20]
+                        )
+                except Exception as e:
+                    st.error(
+                        f"Detection error: {e}"
+                    )
+            if st.session_state.current_result is not None:
+                st.image(
+                    st.session_state.current_result["annotated"],
+                    use_container_width=True
                 )
-
+            else:
+                st.info(
+                    "Click Analyze Image to start detection."
+                )
+        # DETECTION INFORMATION
+        current = st.session_state.current_result
+        if current is not None:
+            st.divider()
+            st.markdown(
+                '<div class="section-title">Detection Information</div>',
+                unsafe_allow_html=True
+            )
+            detections = current["detections"]
+            if len(detections) > 0:
+                df = pd.DataFrame(detections)
+                total_objects = len(detections)
+                highest_conf = df["Confidence (%)"].max()
+                average_conf = df["Confidence (%)"].mean()
+                col1, col2, col3 = st.columns(3)
+                col1.metric(
+                    "Total Objects Detected",
+                    total_objects
+                )
+                col2.metric(
+                    "Highest Confidence",
+                    f"{highest_conf:.2f}%"
+                )
+                col3.metric(
+                    "Average Confidence",
+                    f"{average_conf:.2f}%"
+                )
+                st.markdown("### Detection Details")
                 st.dataframe(
-                    detection_table,
+                    df,
                     use_container_width=True,
                     hide_index=True
                 )
-
+                st.markdown("### Coffee Class Summary")
+                summary = (
+                    df.groupby("Nama Kelas")
+                    .agg(
+                        Jumlah=("Nama Kelas", "count"),
+                        Rata_rata_Confidence=(
+                            "Confidence (%)", "mean"
+                        )
+                    )
+                    .reset_index()
+                )
+                summary["Rata_rata_Confidence"] = (
+                    summary["Rata_rata_Confidence"].round(2)
+                )
+                st.dataframe(
+                    summary,
+                    use_container_width=True,
+                    hide_index=True
+                )
+                # DOWNLOAD IMAGE
+                image_buffer = io.BytesIO()
+                Image.fromarray(
+                    current["annotated"]
+                ).save(
+                    image_buffer,
+                    format="PNG"
+                )
+                st.download_button(
+                    "⬇ Download Detection Image",
+                    data=image_buffer.getvalue(),
+                    file_name="coffee_detection_result.png",
+                    mime="image/png"
+                )
+                # DOWNLOAD CSV
+                csv_data = df.to_csv(
+                    index=False
+                ).encode("utf-8")
+                st.download_button(
+                    "⬇ Download Detection Data",
+                    data=csv_data,
+                    file_name="coffee_detection_data.csv",
+                    mime="text/csv"
+                )
             else:
-
                 st.warning(
-                    "No coffee beans were detected. "
-                    "Try lowering the confidence threshold."
+                    "Tidak ada objek yang terdeteksi pada gambar."
                 )
+    else:
+        st.markdown("""
+        <div class="custom-card" style="text-align:center;padding:40px">
+            <div style="font-size:40px">
+                📷
+            </div>
+            <h3>Upload Coffee Image</h3>
+            <p style="color:#8B8177;font-size:12px">
+                Select an image file to start detection.
+            </p>
+        </div>
+        """, unsafe_allow_html=True)
+    st.markdown("""
+    <div class="custom-card">
+        <h3>Scanner Information</h3>
+        <p style="
+            color:#8B8177;
+            font-size:12px;
+            line-height:1.8;
+        ">
+            This system uses a trained YOLOv8 model to detect
+            coffee bean varieties from uploaded images.
+            Detection results include class labels, confidence
+            scores, and object coordinates.
+        </p>
+    </div>
+    """, unsafe_allow_html=True)
 
-            # Display model processing parameters
-            st.markdown("### Processing Information")
+# 9. ANALYTICS
 
-            info_col1, info_col2, info_col3 = st.columns(3)
-
-            info_col1.metric(
-                "Confidence Threshold",
-                f"{analysis['confidence_threshold']:.2f}"
-            )
-
-            info_col2.metric(
-                "Image Size",
-                analysis["image_size"]
-            )
-
-            info_col3.metric(
-                "Inference Time",
-                f"{analysis['inference_time']:.3f} seconds"
-            )
-
-            # Download segmentation result
-            st.markdown("### Export Result")
-
-            result_pil = Image.fromarray(
-                annotated_image
-            )
-
-            st.download_button(
-                label="Download Segmentation Image",
-                data=convert_image_to_bytes(
-                    result_pil
+elif page == "Analytics":
+    st.title("Analytics")
+    st.markdown("""
+    <p class="subtitle">
+        Overview of actual coffee detection results.
+    </p>
+    """, unsafe_allow_html=True)
+    history = st.session_state.history
+    total_images = len(history)
+    all_detections = []
+    for item in history:
+        all_detections.extend(
+            item["detections"]
+        )
+    total_objects = len(all_detections)
+    total_classes = len(set(
+        d["Nama Kelas"] for d in all_detections
+    ))
+    col1, col2, col3, col4 = st.columns(4)
+    metrics = [
+        ("Total Images", total_images),
+        ("Total Objects", total_objects),
+        ("Coffee Classes", total_classes),
+        ("Technology", "YOLOv8")
+    ]
+    for col, item in zip(
+        [col1, col2, col3, col4],
+        metrics
+    ):
+        with col:
+            st.markdown(f"""
+            <div class="custom-card">
+                <div class="metric-label">
+                    {item[0]}
+                </div>
+                <div class="metric-value">
+                    {item[1]}
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+    st.markdown(
+        '<div class="section-title">Coffee Categories</div>',
+        unsafe_allow_html=True
+    )
+    if total_objects > 0:
+        df = pd.DataFrame(all_detections)
+        class_counts = df["Nama Kelas"].value_counts()
+        for class_name, count in class_counts.items():
+            percentage = count / total_objects * 100
+            st.markdown(f"""
+            <div style="margin-bottom:20px">
+                <div style="
+                    display:flex;
+                    justify-content:space-between;
+                    font-size:13px;
+                    margin-bottom:8px;
+                ">
+                    <span>{class_name}</span>
+                    <span>
+                        {count} objects ({percentage:.2f}%)
+                    </span>
+                </div>
+                <div style="
+                    height:10px;
+                    background:#E9E0D5;
+                    border-radius:20px;
+                    overflow:hidden;
+                ">
+                    <div style="
+                        height:100%;
+                        width:{percentage}%;
+                        background:#C18A56;
+                        border-radius:20px;
+                    "></div>
+                </div>
+            </div>
+            """, unsafe_allow_html=True)
+        st.markdown("### Detection Statistics")
+        summary = (
+            df.groupby("Nama Kelas")
+            .agg(
+                Total_Detection=("Nama Kelas", "count"),
+                Average_Confidence=(
+                    "Confidence (%)", "mean"
                 ),
-                file_name="PHOTO_COFFEE_Result.png",
-                mime="image/png",
-                use_container_width=True
-            )
-
-    else:
-
-        st.info(
-            "Upload an image or capture a photo "
-            "to start coffee detection."
-        )
-
-
-# ============================================================
-# ANALYTICS PAGE
-# ============================================================
-elif selected_page == "Analytics":
-
-    st.title("Detection Analytics")
-
-    st.caption(
-        "Statistical overview of coffee bean detection results."
-    )
-
-    analysis = st.session_state.analysis
-
-    # Check whether an analysis is available
-    if analysis is None:
-
-        st.info(
-            "No analysis available. Run a detection "
-            "from Coffee Scanner first."
-        )
-
-    else:
-
-        summary = analysis["summary"]
-
-        detections = analysis["detections"]
-
-        # Display overall metrics
-        col1, col2, col3, col4 = st.columns(4)
-
-        col1.metric(
-            "Total Objects",
-            summary["total_objects"]
-        )
-
-        col2.metric(
-            "Classes Found",
-            summary["detected_classes"]
-        )
-
-        col3.metric(
-            "Average Confidence",
-            f"{summary['average_confidence']:.2f}%"
-        )
-
-        col4.metric(
-            "Inference Time",
-            f"{analysis['inference_time']:.3f} s"
-        )
-
-        st.divider()
-
-        # Coffee class distribution
-        st.markdown("### Coffee Variety Distribution")
-
-        analytics_data = pd.DataFrame({
-            "Coffee Variety": CLASS_NAMES,
-            "Detected Objects": [
-                summary["class_counts"].get(
-                    name,
-                    0
+                Maximum_Confidence=(
+                    "Confidence (%)", "max"
                 )
-                for name in CLASS_NAMES
-            ]
-        })
-
-        st.bar_chart(
-            analytics_data.set_index(
-                "Coffee Variety"
             )
+            .reset_index()
+            .round(2)
         )
-
-        # Calculate percentage for each class
-        st.markdown("### Percentage Distribution")
-
-        if summary["total_objects"] > 0:
-
-            percentage_data = pd.DataFrame({
-                "Coffee Variety": CLASS_NAMES,
-                "Count": [
-                    summary["class_counts"].get(
-                        name,
-                        0
-                    )
-                    for name in CLASS_NAMES
-                ],
-                "Percentage": [
-                    round(
-                        summary["class_counts"].get(
-                            name,
-                            0
-                        )
-                        / summary["total_objects"]
-                        * 100,
-                        2
-                    )
-                    for name in CLASS_NAMES
-                ]
-            })
-
-            st.dataframe(
-                percentage_data,
-                use_container_width=True,
-                hide_index=True
-            )
-
-        # Confidence analysis for each detected object
-        st.markdown("### Object Confidence Analysis")
-
-        if detections:
-
-            confidence_data = pd.DataFrame(
-                [
-                    {
-                        "Object": f"Object {index + 1}",
-                        "Coffee Variety": item["class_name"],
-                        "Confidence (%)": round(
-                            item["confidence"] * 100,
-                            2
-                        )
-                    }
-                    for index, item in enumerate(
-                        detections
-                    )
-                ]
-            )
-
-            st.dataframe(
-                confidence_data,
-                use_container_width=True,
-                hide_index=True
-            )
-
-            # Visualize confidence values
-            st.markdown("### Confidence Distribution")
-
-            st.bar_chart(
-                confidence_data.set_index(
-                    "Object"
-                )["Confidence (%)"]
-            )
-
-        else:
-
-            st.warning(
-                "No detected objects are available for analysis."
-            )
-
-
-# ============================================================
-# DETECTION HISTORY PAGE
-# ============================================================
-elif selected_page == "Detection History":
-
-    st.title("Detection History")
-
-    st.caption(
-        "Browse previously saved detection sessions."
-    )
-
-    history_records = read_detection_history()
-
-    # Display number of saved sessions
-    st.metric(
-        "Total Saved Sessions",
-        len(history_records)
-    )
-
-    if not history_records:
-
-        st.info(
-            "No history available. Perform your first "
-            "detection from the Coffee Scanner page."
+        st.dataframe(
+            summary,
+            use_container_width=True,
+            hide_index=True
         )
-
     else:
+        st.info(
+            "Belum ada data deteksi. "
+            "Silakan lakukan deteksi melalui Coffee Scanner."
+        )
+    st.markdown("""
+    <p style="
+        color:#8B8177;
+        font-size:11px;
+        margin-top:20px;
+    ">
+        Note: Analytics are calculated from actual detection
+        results during the current application session.
+        These values are not model evaluation metrics.
+    </p>
+    """, unsafe_allow_html=True)
 
+# 10. HISTORY
+
+elif page == "History":
+    st.title("Detection History")
+    st.markdown("""
+    <p class="subtitle">
+        Recent images analyzed during the current application session.
+    </p>
+    """, unsafe_allow_html=True)
+    history = st.session_state.history
+    if len(history) > 0:
+        st.markdown(
+            f"**Total Detection Sessions: {len(history)}**"
+        )
         st.divider()
-
-        # Display saved records
-        for index, record in enumerate(history_records):
-
-            timestamp = record.get(
-                "timestamp",
-                "Unknown timestamp"
-            )
-
-            with st.expander(
-                f"☕ Session {index + 1} | {timestamp}"
-            ):
-
-                col1, col2 = st.columns(2)
-
+        for index, item in enumerate(history):
+            with st.container():
+                col1, col2 = st.columns([1, 3])
                 with col1:
-
-                    st.markdown("### Session Summary")
-
-                    st.write(
-                        "Total Objects:",
-                        record.get(
-                            "total_objects",
-                            0
-                        )
+                    st.image(
+                        item["image"],
+                        use_container_width=True
                     )
-
-                    st.write(
-                        "Detected Classes:",
-                        record.get(
-                            "detected_classes",
-                            0
-                        )
-                    )
-
-                    st.write(
-                        "Average Confidence:",
-                        f"{record.get('average_confidence', 0):.2f}%"
-                    )
-
-                    st.write(
-                        "Inference Time:",
-                        f"{record.get('inference_time', 0):.3f} seconds"
-                    )
-
-                    st.markdown("### Class Counts")
-
-                    class_counts = record.get(
-                        "class_counts",
-                        {}
-                    )
-
-                    for name in CLASS_NAMES:
-
-                        st.write(
-                            f"**{name}:** "
-                            f"{class_counts.get(name, 0)}"
-                        )
-
                 with col2:
-
-                    # Load saved segmentation image
-                    image_filename = record.get(
-                        "image_file",
-                        ""
+                    st.markdown(
+                        f"### {item['name']}"
                     )
-
-                    image_path = (
-                        HISTORY_DIR
-                        / image_filename
+                    st.write(
+                        f"📅 {item['time']}"
                     )
-
-                    if image_path.exists():
-
-                        history_image = Image.open(
-                            image_path
-                        ).convert("RGB")
-
+                    st.write(
+                        f"🔍 Total Objects: {item['total']}"
+                    )
+                    if item["total"] > 0:
+                        detected_classes = [
+                            d["Nama Kelas"]
+                            for d in item["detections"]
+                        ]
+                        st.write(
+                            "☕ Detected Classes: "
+                            + ", ".join(detected_classes)
+                        )
+                    else:
+                        st.write("No objects detected.")
+                    with st.expander("View Detection Details"):
                         st.image(
-                            history_image,
-                            caption="Saved Segmentation Result",
+                            item["annotated"],
                             use_container_width=True
                         )
-
-                        # Download historical image
-                        st.download_button(
-                            label="Download Image",
-                            data=image_path.read_bytes(),
-                            file_name=image_filename,
-                            mime="image/png",
-                            key=f"history_download_{index}"
-                        )
-
-                # Show individual object detections
-                saved_detections = record.get(
-                    "detections",
-                    []
-                )
-
-                if saved_detections:
-
-                    st.markdown("### Detection Details")
-
-                    history_table = pd.DataFrame(
-                        [
-                            {
-                                "Object": f"Object {i + 1}",
-                                "Coffee Variety": item.get(
-                                    "class_name",
-                                    "Unknown"
-                                ),
-                                "Confidence": (
-                                    f"{item.get('confidence', 0) * 100:.2f}%"
-                                )
-                            }
-                            for i, item in enumerate(
-                                saved_detections
+                        if item["total"] > 0:
+                            st.dataframe(
+                                pd.DataFrame(item["detections"]),
+                                use_container_width=True,
+                                hide_index=True
                             )
-                        ]
-                    )
+                st.divider()
+        if st.button(
+            "🗑 Clear Detection History",
+            use_container_width=True
+        ):
+            st.session_state.history = []
+            st.session_state.current_result = None
+            st.rerun()
+    else:
+        st.markdown("""
+        <div class="custom-card" style="text-align:center;padding:40px">
+            <div style="font-size:40px">
+                ◷
+            </div>
+            <h3>No Detection History</h3>
+            <p style="color:#8B8177;font-size:12px">
+                No images have been analyzed during this session.
+            </p>
+        </div>
+        """, unsafe_allow_html=True)
 
-                    st.dataframe(
-                        history_table,
-                        use_container_width=True,
-                        hide_index=True
-                    )
+# 11. ABOUT SYSTEM
 
+elif page == "About System":
+    st.title("About System")
+    st.markdown("""
+    <p class="subtitle">
+        An introduction to the PHOTO COFFEE project.
+    </p>
+    <div class="custom-card">
+        <h2>PHOTO COFFEE</h2>
+        <p style="
+            color:#65574C;
+            font-size:13px;
+            line-height:1.9;
+        ">
+            PHOTO COFFEE is a coffee identification system
+            developed using digital image processing,
+            computer vision, and deep learning.
+            The system focuses on identifying four coffee
+            bean varieties through digital images.
+        </p>
+        <h3>Research Objective</h3>
+        <p style="
+            color:#65574C;
+            font-size:13px;
+            line-height:1.9;
+        ">
+            To develop a computer vision-based system
+            for identifying Arabika, Ekselsa, Liberika,
+            and Robusta coffee beans through digital images
+            using the YOLOv8 model.
+        </p>
+        <h3>Classification Categories</h3>
+        <p style="
+            color:#65574C;
+            font-size:13px;
+            line-height:1.9;
+        ">
+            Arabika, Ekselsa, Liberika, and Robusta.
+        </p>
+        <h3>Technology</h3>
+        <p style="
+            color:#65574C;
+            font-size:13px;
+            line-height:1.9;
+        ">
+            Python, YOLOv8, Streamlit, Digital Image Processing,
+            Computer Vision, and Deep Learning.
+        </p>
+        <h3>Research Development</h3>
+        <p style="
+            color:#65574C;
+            font-size:13px;
+            line-height:1.9;
+        ">
+            This project is part of an undergraduate research
+            development initiative integrating agricultural
+            commodities with artificial intelligence
+            and computer vision technology.
+        </p>
+    </div>
+    """, unsafe_allow_html=True)
 
-# ============================================================
-# ABOUT SYSTEM PAGE
-# ============================================================
-elif selected_page == "About System":
+# 12. FOOTER
 
-    st.title("About PHOTO COFFEE")
-
-    st.caption(
-        "Coffee Identification System"
-    )
-
-    st.info(
-        "PHOTO COFFEE is an AI-powered application "
-        "for coffee bean detection, segmentation, "
-        "and variety classification."
-    )
-
-    st.divider()
-
-    # System description
-    st.markdown("### System Overview")
-
-    st.write(
-        """
-        PHOTO COFFEE is a computer vision application
-        developed to identify coffee bean varieties
-        through digital image processing and deep learning.
-
-        The system uses a trained YOLOv8 Instance
-        Segmentation model to locate coffee beans,
-        generate segmentation masks, and classify
-        detected objects into their corresponding varieties.
-        """
-    )
-
-    # Supported coffee varieties
-    st.markdown("### Classification Categories")
-
-    class_columns = st.columns(4)
-
-    coffee_details = {
-        "Arabika": "Arabica Coffee",
-        "Ekselsa": "Excelsa Coffee",
-        "Liberika": "Liberica Coffee",
-        "Robusta": "Robusta Coffee"
-    }
-
-    for index, name in enumerate(CLASS_NAMES):
-
-        with class_columns[index]:
-
-            with st.container(border=True):
-
-                st.markdown("## ☕")
-
-                st.markdown(
-                    f"### {name}"
-                )
-
-                st.caption(
-                    coffee_details[name]
-                )
-
-    st.divider()
-
-    # Model information
-    st.markdown("### Model Information")
-
-    col1, col2, col3 = st.columns(3)
-
-    col1.metric(
-        "Architecture",
-        "YOLOv8"
-    )
-
-    col2.metric(
-        "Task",
-        "Instance Segmentation"
-    )
-
-    col3.metric(
-        "Classes",
-        "4 Varieties"
-    )
-
-    # System workflow
-    st.markdown("### System Workflow")
-
-    system_steps = [
-        "Image Acquisition",
-        "Image Input Processing",
-        "Coffee Bean Detection",
-        "Instance Segmentation",
-        "Variety Classification",
-        "Result Visualization"
-    ]
-
-    for index, step in enumerate(system_steps):
-
-        st.write(
-            f"**{index + 1}.** {step}"
-        )
-
-    st.divider()
-
-    # Technologies used
-    st.markdown("### Technologies")
-
-    st.write(
-        """
-        - Python
-        - Streamlit
-        - Ultralytics YOLOv8
-        - OpenCV
-        - NumPy
-        - Pandas
-        - Pillow
-        """
-    )
-
-    # Application purpose
-    st.markdown("### Application Purpose")
-
-    st.write(
-        """
-        PHOTO COFFEE provides an interactive interface
-        for testing, analyzing, and visualizing coffee
-        bean classification results produced by a
-        trained computer vision model.
-        """
-    )
-
-
-# ============================================================
-# APPLICATION FOOTER
-# ============================================================
-
-st.divider()
-
-st.caption(
-    "PHOTO COFFEE | Coffee Identification System | "
-    "YOLOv8 Instance Segmentation"
-)
+st.markdown("""
+<div class="footer">
+    <div style="
+        display:flex;
+        justify-content:space-between;
+        flex-wrap:wrap;
+        gap:10px;
+    ">
+        <span>
+            PHOTO COFFEE · Coffee Identification System
+        </span>
+        <span>
+            Digital Image Processing & Computer Vision
+        </span>
+    </div>
+</div>
+""", unsafe_allow_html=True)
