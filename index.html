@@ -1,1 +1,217 @@
-const API_URL = "https://isann88-photocoffee.hf.space";
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Deteksi Jenis Biji Kopi AI</title>
+  <style>
+    :root {
+      --bg: #f6f3ee;
+      --card: #ffffff;
+      --primary: #4e342e;
+      --accent: #8d6e63;
+      --text: #2c1e18;
+      --muted: #796860;
+      --border: #e4dcd3;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+    .container { max-width: 560px; margin: 0 auto; }
+    header { text-align: center; margin-bottom: 20px; }
+    header h1 { margin: 0; font-size: 1.5rem; color: var(--primary); }
+    header p { margin: 6px 0 0; font-size: 0.9rem; color: var(--muted); }
+    .card {
+      background: var(--card); border-radius: 16px; padding: 18px;
+      box-shadow: 0 4px 16px rgba(78, 52, 46, 0.08); margin-bottom: 16px;
+    }
+    .btn-group { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+    button, .file-label {
+      background: var(--primary); color: #fff; border: none; border-radius: 10px;
+      padding: 12px; font-size: 0.95rem; font-weight: 600; cursor: pointer;
+      text-align: center; display: block; transition: opacity 0.2s;
+    }
+    .file-label.secondary { background: var(--accent); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    input[type="file"] { display: none; }
+    .slider-row {
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 0.85rem; color: var(--muted); margin-bottom: 12px; gap: 10px;
+    }
+    .slider-row input { flex: 1; accent-color: var(--primary); }
+    .preview-box {
+      width: 100%; border-radius: 12px; overflow: hidden; border: 1px dashed var(--border);
+      min-height: 200px; display: flex; align-items: center; justify-content: center;
+      background: #faf8f5; margin-bottom: 12px;
+    }
+    .preview-box img { width: 100%; height: auto; display: block; }
+    .placeholder { color: var(--muted); font-size: 0.9rem; padding: 20px; text-align: center; }
+    .status { font-size: 0.9rem; text-align: center; color: var(--primary); font-weight: 500; margin: 8px 0; }
+    .result-list { list-style: none; padding: 0; margin: 12px 0 0; }
+    .result-item {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 12px; background: #faf8f5; border-radius: 8px;
+      border: 1px solid var(--border); margin-bottom: 8px; font-weight: 600;
+    }
+    .badge {
+      background: var(--primary); color: #fff; padding: 3px 10px;
+      border-radius: 999px; font-size: 0.8rem;
+    }
+    .history-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+    .history-card { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; font-size: 0.75rem; }
+    .history-card img { width: 100%; height: 70px; object-fit: cover; display: block; }
+    .history-card div { padding: 4px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Deteksi Jenis Biji Kopi</h1>
+      <p>Arabika • Ekselsa • Liberika • Robusta</p>
+    </header>
+
+    <div class="card">
+      <div class="btn-group">
+        <label class="file-label">
+          Ambil Foto Kamera
+          <input type="file" id="cameraInput" accept="image/*" capture="environment" />
+        </label>
+        <label class="file-label secondary">
+          Pilih dari Galeri
+          <input type="file" id="galleryInput" accept="image/*" />
+        </label>
+      </div>
+
+      <div class="slider-row">
+        <span>Sensitivitas (Confidence):</span>
+        <input type="range" id="confSlider" min="0.1" max="0.9" step="0.05" value="0.25" />
+        <strong id="confVal">25%</strong>
+      </div>
+
+      <div class="preview-box" id="previewBox">
+        <div class="placeholder">Belum ada foto dipilih</div>
+      </div>
+
+      <button id="scanBtn" disabled>Deteksi Biji Kopi</button>
+      <div class="status" id="statusText"></div>
+      <ul class="result-list" id="resultList"></ul>
+    </div>
+
+    <div class="card">
+      <strong style="font-size: 0.95rem;">Riwayat Pemindaian Sesi Ini</strong>
+      <div class="history-grid" id="historyGrid"></div>
+    </div>
+  </div>
+
+  <script>
+    const API_URL = "https://isann88-photocoffee.hf.space";
+
+    let selectedFile = null;
+
+    const cameraInput = document.getElementById("cameraInput");
+    const galleryInput = document.getElementById("galleryInput");
+    const previewBox = document.getElementById("previewBox");
+    const scanBtn = document.getElementById("scanBtn");
+    const statusText = document.getElementById("statusText");
+    const resultList = document.getElementById("resultList");
+    const confSlider = document.getElementById("confSlider");
+    const confVal = document.getElementById("confVal");
+    const historyGrid = document.getElementById("historyGrid");
+
+    confSlider.addEventListener("input", () => {
+      confVal.textContent = Math.round(confSlider.value * 100) + "%";
+    });
+
+    function handleFileSelect(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      selectedFile = file;
+      resultList.innerHTML = "";
+      statusText.textContent = "";
+
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        previewBox.innerHTML = `<img src="${ev.target.result}" alt="Preview" />`;
+        scanBtn.disabled = false;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    cameraInput.addEventListener("change", handleFileSelect);
+    galleryInput.addEventListener("change", handleFileSelect);
+
+    scanBtn.addEventListener("click", async () => {
+      if (!selectedFile) return;
+
+      scanBtn.disabled = true;
+      statusText.textContent = "Memproses gambar dengan AI...";
+      resultList.innerHTML = "";
+
+      const formData = new FormData();
+      formData.append("file", selectedFile);
+      formData.append("conf", confSlider.value);
+
+      try {
+        const response = await fetch(`${API_URL}/predict`, {
+          method: "POST",
+          body: formData
+        });
+
+        if (!response.ok) throw new Error("Server AI sedang bersiap atau gagal merespons.");
+        const data = await response.json();
+
+        previewBox.innerHTML = `<img src="${data.annotated_image}" alt="Hasil Deteksi" />`;
+
+        if (data.detections.length === 0) {
+          statusText.textContent = "Biji kopi tidak terdeteksi. Coba turunkan slider sensitivitas atau dekatkan kamera.";
+        } else {
+          statusText.textContent = `Ditemukan ${data.total} objek biji kopi:`;
+          data.detections.forEach((item) => {
+            const li = document.createElement("li");
+            li.className = "result-item";
+            li.innerHTML = `<span>${item.label}</span><span class="badge">${item.confidence}%</span>`;
+            resultList.appendChild(li);
+          });
+
+          const topLabel = data.detections[0].label;
+          saveHistory(data.annotated_image, `${topLabel} (${data.total})`);
+        }
+      } catch (err) {
+        statusText.textContent = "Gagal terhubung ke server AI: " + err.message;
+      } finally {
+        scanBtn.disabled = false;
+      }
+    });
+
+    function saveHistory(base64Img, summary) {
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.createElement("canvas");
+        const scale = 160 / img.width;
+        canvas.width = 160;
+        canvas.height = img.height * scale;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const thumb = canvas.toDataURL("image/jpeg", 0.6);
+
+        const history = JSON.parse(sessionStorage.getItem("kopi_history") || "[]");
+        history.unshift({ thumb, summary });
+        sessionStorage.setItem("kopi_history", JSON.stringify(history.slice(0, 6)));
+        renderHistory();
+      };
+      img.src = base64Img;
+    }
+
+    function renderHistory() {
+      const history = JSON.parse(sessionStorage.getItem("kopi_history") || "[]");
+      historyGrid.innerHTML = history.map(h => `
+        <div class="history-card">
+          <img src="${h.thumb}" />
+          <div>${h.summary}</div>
+        </div>
+      `).join("");
+    }
+
+    renderHistory();
+  </script>
+</body>
+</html>
