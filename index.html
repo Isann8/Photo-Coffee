@@ -804,10 +804,9 @@ input[type="file"] {
     <div class="card" style="margin-top:20px">
         <h3 style="margin-bottom:10px">Scanner Information</h3>
         <p class="note">
-            This GitHub Pages version is a frontend demonstration.
-            The uploaded image is previewed locally in your browser.
-            Classification results shown in demo mode are randomly generated
-            and are not predictions from the trained YOLOv8 model.
+            The uploaded image is sent to the PHOTO COFFEE prediction service.
+            The trained YOLOv8n-seg model processes the image on the Python backend.
+            The backend must be connected and configured to load best.pt.
         </p>
     </div>
 
@@ -1019,8 +1018,8 @@ imageInput.addEventListener('change', function(event) {
     reader.readAsDataURL(file);
 });
 
-/* Demonstration scanner */
-function scanImage() {
+/* YOLOv8n-seg scanner */
+async function scanImage() {
 
     const file = imageInput.files[0];
 
@@ -1029,30 +1028,102 @@ function scanImage() {
         return;
     }
 
-    const classes = ['Arabika', 'Ekselsa', 'Liberika', 'Robusta'];
+    const resultContainer = document.getElementById('scanResult');
 
-    const randomClass = classes[Math.floor(Math.random() * classes.length)];
+    // Replace this URL with the deployed Python backend URL.
+    // The backend must load best.pt and expose POST /predict.
+    const API_URL = 'https://YOUR-RENDER-SERVICE.onrender.com/predict';
 
-    const confidence = (80 + Math.random() * 19).toFixed(2);
-
-    document.getElementById('scanResult').innerHTML = `
+    resultContainer.innerHTML = `
         <div class="result-box">
-            <div class="metric-label">DEMO RESULT · NOT AI PREDICTION</div>
-            <div class="result-class">${randomClass}</div>
-            <div>Illustrative score: ${confidence}%</div>
-
-            <div class="confidence-bar">
-                <div class="confidence-fill" style="width:${confidence}%"></div>
-            </div>
-
-            <p class="note">
-                This result is randomly generated for interface demonstration.
-            </p>
+            <div class="metric-label">PHOTO COFFEE · YOLOv8n-seg</div>
+            <p>Analyzing image with the trained model...</p>
         </div>
     `;
 
-    saveHistory(file, randomClass, confidence);
+    try {
+        const formData = new FormData();
+        formData.append('image', file);
 
+        const response = await fetch(API_URL, {
+            method: 'POST',
+            body: formData
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || 'The model could not process this image.');
+        }
+
+        const detections = data.detections || [];
+        let resultHTML = `
+            <div class="result-box">
+                <div class="metric-label">YOLOv8n-seg PREDICTION RESULT</div>
+                <div style="margin:10px 0">
+                    <strong>Total Objects Detected:</strong>
+                    ${data.total_objects ?? detections.length}
+                </div>
+        `;
+
+        if (data.segmentation_image) {
+            resultHTML += `
+                <img
+                    src="data:image/jpeg;base64,${data.segmentation_image}"
+                    class="preview"
+                    alt="YOLOv8 segmentation result"
+                    style="width:100%;height:auto;margin:15px 0"
+                >
+            `;
+        }
+
+        if (detections.length === 0) {
+            resultHTML += `
+                <p class="note">No coffee beans were detected in this image.</p>
+            `;
+        } else {
+            detections.forEach(function(item, index) {
+                const confidence = Number(item.confidence);
+                const confidencePercent = confidence <= 1
+                    ? (confidence * 100).toFixed(2)
+                    : confidence.toFixed(2);
+
+                resultHTML += `
+                    <div style="margin-top:15px">
+                        <div class="metric-label">OBJECT ${index + 1}</div>
+                        <div class="result-class">${item.class_name}</div>
+                        <div>Confidence: ${confidencePercent}%</div>
+                        <div class="confidence-bar">
+                            <div class="confidence-fill" style="width:${confidencePercent}%"></div>
+                        </div>
+                    </div>
+                `;
+            });
+
+            const first = detections[0];
+            const firstConfidence = Number(first.confidence);
+            const firstConfidencePercent = firstConfidence <= 1
+                ? (firstConfidence * 100).toFixed(2)
+                : firstConfidence.toFixed(2);
+
+            saveHistory(file, first.class_name, firstConfidencePercent);
+        }
+
+        resultHTML += '</div>';
+        resultContainer.innerHTML = resultHTML;
+
+    } catch (error) {
+        resultContainer.innerHTML = `
+            <div class="result-box">
+                <div class="metric-label">PREDICTION ERROR</div>
+                <p>${error.message}</p>
+                <p class="note">
+                    Check that the Python backend is running, the API URL is correct,
+                    and the backend can access best.pt.
+                </p>
+            </div>
+        `;
+    }
 }
 
 /* Browser session history */
